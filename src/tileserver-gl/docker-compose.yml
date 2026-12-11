@@ -1,0 +1,245 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official TileServer GL image
+    # (maptiler/tileserver-gl on
+    # Docker Hub, the upstream
+    # project's own image),
+    # version-pinned to the v5.7.0
+    # tag for amd64 and arm64
+    # (verified from the Docker Hub
+    # API), not latest. The image
+    # is bundled unmodified.
+    # TileServer GL is BSD-2-Clause
+    # licensed (upstream LICENSE.md
+    # bundled verbatim as
+    # upstream-LICENSE.txt, bundled
+    # dependencies under their own
+    # licences listed there), and
+    # the TileServer GL, MapTiler
+    # and MapLibre names are
+    # trademarks of their owners
+    # (see the .lang, disclosed in
+    # all 26 languages). It serves
+    # vector and raster map tiles
+    # from MBTiles/PMTiles files and
+    # GL styles in one container on
+    # this one port; no external
+    # database is needed. On first
+    # start the wrapper seeds
+    # config.json and generates a
+    # small original abstract
+    # sample.mbtiles (zoom 0-2,
+    # artwork drawn by the package
+    # publisher, no third-party map
+    # data) so the front page works
+    # immediately; replace it with
+    # your own MBTiles/PMTiles data
+    # and styles (see below). Map
+    # data you add may be under its
+    # own licence (for example
+    # OpenStreetMap data requires
+    # attribution); complying with
+    # it is your responsibility.
+    image: maptiler/tileserver-gl:v5.7.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at /data. It holds
+    # config.json, data/ (your
+    # .mbtiles/.pmtiles files),
+    # styles/, fonts/, sprites/,
+    # icons/ and files/. On first
+    # start config.json is seeded
+    # pointing at the generated
+    # sample.mbtiles; neither is
+    # overwritten afterwards. To
+    # serve your own maps, copy
+    # your .mbtiles/.pmtiles files
+    # into the data subfolder (and
+    # any style/font/sprite files
+    # into their subfolders), edit
+    # config.json with the NAS file
+    # manager to list them, then
+    # restart the app. Privacy:
+    # anyone who can read the app
+    # data folder can read your
+    # map data and configuration,
+    # including any remote-source
+    # URLs or credentials you put
+    # in config.json; keep the
+    # folder private and back it
+    # up. Deleting the app data
+    # folder deletes the
+    # configuration and map data
+    # stored there (disclosed in
+    # all 26 languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # HTTP port only (8080 inside
+    # the container, TileServer
+    # GL's own port) at
+    # <NAS>:18549: front page at /,
+    # TileJSON at
+    # /data/<name>.json, tiles at
+    # /data/<name>/{z}/{x}/{y}.png
+    # (and .pbf for vector data),
+    # WMTS at /styles/<id>/wmts.xml
+    # and /health. There is NO
+    # authentication: anyone who
+    # can reach the port can view
+    # every configured map and use
+    # static-map rendering. The
+    # HTTP is unencrypted. Trusted
+    # LAN only, never expose it to
+    # the internet (see the .lang,
+    # disclosed in all 26
+    # languages). This is the only
+    # published port.
+    ports:
+      - "18549:8080"
+    # Only the timezone and a
+    # loopback proxy bypass are
+    # set. No credential is
+    # packaged; the app has no
+    # login at all.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    # user: "0:0" is DELIBERATE for
+    # the start wrapper only: the
+    # wrapper must seed config.json,
+    # generate sample.mbtiles and
+    # chown the TOS data folder to
+    # the image's node user (which
+    # a root-owned folder would
+    # make unwritable), then drops
+    # privileges with setpriv to
+    # that unprivileged user for
+    # TileServer GL itself (the
+    # image's own USER node:node).
+    # Third-party API disclosure:
+    # with the seeded configuration
+    # the server makes no outbound
+    # calls at all (remote marker
+    # icons and inline marker
+    # images are disabled in
+    # config.json). If you edit
+    # config.json or styles to
+    # reference remote sources
+    # (http(s):// or s3://
+    # MBTiles/PMTiles, remote style,
+    # glyph or sprite URLs), the
+    # server will connect to
+    # exactly those endpoints you
+    # configured, sending tile and
+    # style requests, the NAS
+    # source IP and, for S3, the
+    # AWS credentials you
+    # configured. No analytics or
+    # telemetry. This is disclosed
+    # in the .lang in all 26
+    # languages.
+    user: "0:0"
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        mkdir -p /data/data /data/styles /data/fonts /data/sprites /data/icons /data/files
+        if [ ! -f /data/config.json ]; then
+          cat > /data/config.json <<'EOF'
+        {
+          "options": {
+            "paths": {"root": "", "fonts": "fonts", "sprites": "sprites", "icons": "icons", "styles": "styles", "mbtiles": "data", "pmtiles": "data", "files": "files"},
+            "serveStaticMaps": true,
+            "allowRemoteMarkerIcons": false,
+            "allowInlineMarkerImages": false
+          },
+          "styles": {},
+          "data": {"sample": {"mbtiles": "sample.mbtiles"}}
+        }
+        EOF
+        fi
+        if [ ! -f /data/data/sample.mbtiles ]; then
+          cat > /tmp/make-sample.cjs <<'EOF'
+        const { createCanvas } = require('/usr/src/app/node_modules/canvas');
+        const MBTiles = require('/usr/src/app/node_modules/@mapbox/mbtiles');
+        const out = process.argv[2];
+        const W = 1024;
+        const c = createCanvas(W, W);
+        const d = c.getContext('2d');
+        d.fillStyle = '#a8d5e8'; d.fillRect(0, 0, W, W);
+        const blobs = [
+          [[90,220],[210,150],[330,180],[300,300],[210,360],[120,330]],
+          [[230,430],[320,420],[350,560],[300,720],[250,760],[215,580]],
+          [[470,190],[600,150],[660,240],[590,330],[500,320],[450,260]],
+          [[500,370],[620,360],[660,520],[590,680],[520,640],[480,480]],
+          [[660,170],[900,140],[950,260],[850,360],[700,330],[640,250]],
+          [[760,430],[920,420],[960,540],[850,620],[770,560]],
+          [[820,700],[950,690],[970,790],[860,830],[810,770]]
+        ];
+        for (const b of blobs) {
+          d.beginPath();
+          b.forEach((p, i) => i ? d.lineTo(p[0], p[1]) : d.moveTo(p[0], p[1]));
+          d.closePath();
+          d.fillStyle = '#a6cd96'; d.fill();
+          d.strokeStyle = '#5a8c5a'; d.lineWidth = 4; d.stroke();
+        }
+        d.strokeStyle = '#ffffff'; d.lineWidth = 1;
+        for (let i = 0; i <= W; i += 128) {
+          d.beginPath(); d.moveTo(i, 0); d.lineTo(i, W); d.stroke();
+          d.beginPath(); d.moveTo(0, i); d.lineTo(W, i); d.stroke();
+        }
+        const info = {
+          name: 'Sample', type: 'baselayer', version: '1', format: 'png',
+          description: 'Original abstract sample map artwork generated by the package publisher; replace with your own MBTiles data.',
+          bounds: '-180,-85.0511,180,85.0511', center: '0,0,1',
+          minzoom: 0, maxzoom: 2,
+          attribution: 'Original sample artwork by the package publisher'
+        };
+        new MBTiles(out, (err, mb) => {
+          if (err) { console.error(err); process.exit(1); }
+          mb.startWriting((err) => {
+            if (err) { console.error(err); process.exit(1); }
+            const jobs = [];
+            const put = (fn) => new Promise((res, rej) => fn((e) => e ? rej(e) : res()));
+            jobs.push(put((cb) => mb.putInfo(info, cb)));
+            for (let z = 0; z <= 2; z++) {
+              const n = 1 << z, s = W / n;
+              for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) {
+                const t = createCanvas(256, 256);
+                t.getContext('2d').drawImage(c, x * s, y * s, s, s, 0, 0, 256, 256);
+                const buf = t.toBuffer('image/png');
+                jobs.push(put((cb) => mb.putTile(z, x, y, buf, cb)));
+              }
+            }
+            Promise.all(jobs)
+              .then(() => put((cb) => mb.stopWriting(cb)))
+              .then(() => { console.log('sample written'); })
+              .catch((e) => { console.error(e); process.exit(1); });
+          });
+        });
+        EOF
+          node /tmp/make-sample.cjs /data/data/sample.mbtiles
+        fi
+        chown -R node:node /data
+        export HOME=/home/node
+        exec setpriv --reuid="$(id -u node)" --regid="$(id -g node)" --clear-groups /usr/src/app/docker-entrypoint.sh --config /data/config.json --port 8080
+    # Healthcheck runs the upstream
+    # image's own probe script,
+    # which requests
+    # http://localhost:8080/health
+    # and exits 0 only on HTTP 200.
+    healthcheck:
+      test: ["CMD", "node", "/usr/src/app/src/healthcheck.js"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+x-app-meta:
+  web:
+    port: 18549
+    protocol: http
