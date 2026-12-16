@@ -107,18 +107,15 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
-    # user: "0:0" is DELIBERATE for
-    # the start wrapper only: the
-    # wrapper must seed config.json,
-    # generate sample.mbtiles and
-    # chown the TOS data folder to
-    # the image's node user (which
-    # a root-owned folder would
-    # make unwritable), then drops
-    # privileges with setpriv to
-    # that unprivileged user for
-    # TileServer GL itself (the
-    # image's own USER node:node).
+    # user: "1000:1000" (unprivileged uid
+    # 1000; the image's own USER is
+    # node:node, uid 999):
+    # the wrapper now runs as uid 1000
+    # directly, seeds config.json and
+    # generates sample.mbtiles in the
+    # TOS data folder as node, and
+    # TileServer GL itself runs as
+    # node.
     # Third-party API disclosure:
     # with the seeded configuration
     # the server makes no outbound
@@ -141,7 +138,7 @@ services:
     # telemetry. This is disclosed
     # in the .lang in all 26
     # languages.
-    user: "0:0"
+    user: "1000:1000"
     entrypoint:
       - /bin/bash
       - -c
@@ -224,9 +221,8 @@ services:
         EOF
           node /tmp/make-sample.cjs /data/data/sample.mbtiles
         fi
-        chown -R node:node /data
         export HOME=/home/node
-        exec setpriv --reuid="$(id -u node)" --regid="$(id -g node)" --clear-groups /usr/src/app/docker-entrypoint.sh --config /data/config.json --port 8080
+        exec /usr/src/app/docker-entrypoint.sh --config /data/config.json --port 8080
     # Healthcheck runs the upstream
     # image's own probe script,
     # which requests
